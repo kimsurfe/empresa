@@ -5323,12 +5323,29 @@ select.cfm-input option {
     margin: 0.5rem 0;
 }
 
-/* Drag and Drop para Cards de KPIs */
-.kpi-card[draggable="true"] {
-    cursor: grab;
-    user-select: none;
+/* Drag and Drop para Cards de KPIs (arraste restrito ao handle para liberar seleção de texto) */
+.kpi-card {
+    user-select: text;
+    -webkit-user-select: text;
 }
-.kpi-card[draggable="true"]:active {
+.kpi-card:not(.kpi-masked) .kpi-title,
+.kpi-card:not(.kpi-masked) .kpi-value,
+.kpi-card:not(.kpi-masked) .kpi-sub-badge,
+.kpi-card:not(.kpi-masked) .kpi-footer,
+.kpi-card:not(.kpi-masked) .kpi-footer span,
+.kpi-card:not(.kpi-masked) .kpi-comm-multi-row {
+    user-select: text;
+    -webkit-user-select: text;
+    cursor: text;
+}
+.kpi-card .kpi-eye-btn,
+.kpi-card .kpi-icon-badge,
+.kpi-card .kpi-comm-detail-btn,
+.kpi-card .kpi-drag-handle {
+    user-select: none;
+    -webkit-user-select: none;
+}
+.kpi-card[draggable="true"] {
     cursor: grabbing;
 }
 .kpi-card.kpi-dragging {
@@ -5336,6 +5353,7 @@ select.cfm-input option {
     transform: scale(0.96) !important;
     border: 2px dashed var(--accent-color, #3b82f6) !important;
     box-shadow: 0 12px 30px rgba(0, 0, 0, 0.4) !important;
+    user-select: none;
 }
 .kpi-card.kpi-drag-over {
     border-color: var(--accent-color, #3b82f6) !important;
@@ -5343,21 +5361,119 @@ select.cfm-input option {
     transform: translateY(-3px) scale(1.02) !important;
 }
 .kpi-drag-handle {
-    opacity: 0.35;
+    opacity: 0.45;
     transition: opacity 0.2s ease, color 0.2s ease;
     color: var(--text-secondary, #94a3b8);
     font-size: 1.15rem;
-    margin-right: 6px;
+    margin-right: 4px;
+    padding: 2px;
     cursor: grab;
     display: inline-flex;
     align-items: center;
 }
+.kpi-drag-handle:active {
+    cursor: grabbing;
+}
 .kpi-card:hover .kpi-drag-handle {
-    opacity: 0.75;
+    opacity: 0.8;
 }
 .kpi-drag-handle:hover {
     opacity: 1;
     color: var(--accent-color, #3b82f6);
+}
+
+/* Modo "Ver Texto" selecionável para Gráficos */
+.chart-text-view-panel {
+    width: 100%;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 10px;
+    background: rgba(15, 23, 42, 0.65);
+    overflow: hidden;
+}
+.chart-text-hint {
+    padding: 0.5rem 0.85rem;
+    font-size: 0.74rem;
+    color: #94a3b8;
+    background: rgba(30, 41, 59, 0.7);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    user-select: none;
+    -webkit-user-select: none;
+}
+.chart-text-hint i {
+    color: #818cf8;
+    font-size: 0.95rem;
+}
+.chart-text-hint strong {
+    color: #e2e8f0;
+}
+.chart-text-table-wrap {
+    max-height: 310px;
+    overflow-y: auto;
+    overflow-x: auto;
+}
+.chart-text-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.82rem;
+    user-select: text;
+    -webkit-user-select: text;
+}
+.chart-text-table th,
+.chart-text-table td {
+    padding: 0.5rem 0.85rem;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+    user-select: text;
+    -webkit-user-select: text;
+    cursor: text;
+}
+.chart-text-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: #131c31;
+    color: #94a3b8;
+    font-weight: 600;
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    text-align: left;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+.chart-text-table tbody tr:hover {
+    background: rgba(99, 102, 241, 0.08);
+}
+.chart-text-table .cat-col {
+    color: #f1f5f9;
+    font-weight: 500;
+    text-align: left;
+}
+.chart-text-table .num-col {
+    text-align: right;
+    color: #e2e8f0;
+    white-space: nowrap;
+}
+.chart-text-table tfoot td {
+    position: sticky;
+    bottom: 0;
+    background: #131c31;
+    color: #f8fafc;
+    font-weight: 700;
+    border-top: 1px solid rgba(99, 102, 241, 0.35);
+    border-bottom: none;
+}
+.chart-text-empty {
+    padding: 2rem 1rem;
+    text-align: center;
+    color: #94a3b8;
+    font-size: 0.84rem;
+}
+.btn-chart-text-toggle.active {
+    background: rgba(99, 102, 241, 0.22);
+    border-color: rgba(99, 102, 241, 0.55);
+    color: #c7d2fe;
 }
 .kpi-drag-hint {
     font-size: 0.75rem;

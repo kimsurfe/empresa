@@ -21,7 +21,7 @@
     <link href='https://unpkg.com/boxicons@2.1.4/css/boxicons.min.css' rel='stylesheet'>
     
     <!-- CSS Customizado -->
-    <link rel="stylesheet" href="style.css?v=90">
+    <link rel="stylesheet" href="style.css?v=91">
     <!-- Global Error Boundary & Resilience System -->
     <script>
         window.__APP_ERRORS__ = [];
@@ -1164,7 +1164,7 @@
                 <div class="kpi-section-header">
                     <div class="kpi-section-title">
                         <i class='bx bx-bar-chart-alt-2' style="color: var(--accent-color);"></i> Indicadores Principais
-                        <span class="kpi-drag-hint" title="Arraste e solte os cards para reorganizar a ordem"><i class='bx bx-move'></i> Arraste os cards para reposicionar</span>
+                        <span class="kpi-drag-hint" title="Segure nos 3 pontinhos (⋮) para reposicionar os cards. O texto pode ser selecionado livremente."><i class='bx bx-move'></i> Arraste pelos 3 pontinhos (⋮) para reposicionar</span>
                     </div>
                     <div style="display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap;">
                         <button type="button" class="btn-kpi-reset-order" id="btn-toggle-all-kpis-eye" onclick="toggleAllKpisVisibility()" title="Mostrar ou ocultar valores de todos os KPIs"><i class='bx bx-show' id="icon-toggle-all-kpis-eye"></i> <span id="label-toggle-all-kpis-eye">Ocultar Valores</span></button>
@@ -1383,6 +1383,9 @@
                                 <div style="display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap;">
                                     <h3><i class='bx bx-git-compare' style="color: #6366f1;"></i> Comparativo Entre Anos Selecionados</h3>
                                     <span id="comparison-years-badge" class="comparison-badge">2024 vs 2025</span>
+                                    <button type="button" class="btn-comp-pill btn-chart-text-toggle" id="btn-text-chart-comparison" onclick="toggleChartTextView('chart-comparison', this)" title="Alternar para visualização em texto selecionável">
+                                        <i class='bx bx-text'></i> <span>Ver Texto</span>
+                                    </button>
                                 </div>
                                 <span class="chart-subtitle">Análise comparativa direta dos indicadores entre os anos marcados no filtro</span>
                             </div>
@@ -1437,6 +1440,9 @@
                                 <button type="button" class="btn-comp-pill" id="btn-toggle-daily-val" onclick="toggleDailyChartValues()" title="Mostrar ou ocultar valores nos pontos do gráfico">
                                     <i class='bx bx-show' id="icon-toggle-daily-val"></i> <span id="label-toggle-daily-val">Mostrar Valores</span>
                                 </button>
+                                <button type="button" class="btn-comp-pill btn-chart-text-toggle" id="btn-text-chart-daily-revenue" onclick="toggleChartTextView('chart-daily-revenue', this)" title="Alternar para visualização em texto selecionável">
+                                    <i class='bx bx-text'></i> <span>Ver Texto</span>
+                                </button>
                                 <span class="chart-badge-info" id="chart-daily-count">0 datas programadas</span>
                             </div>
                         </div>
@@ -1452,6 +1458,11 @@
                                 <h3><i class='bx bx-bar-chart-alt-2' style="color: #10b981;"></i> Faturamento Mensal</h3>
                                 <span class="chart-subtitle">Comparativo de vendas por mês</span>
                             </div>
+                            <div class="chart-tools">
+                                <button type="button" class="btn-comp-pill btn-chart-text-toggle" id="btn-text-chart-monthly-revenue" onclick="toggleChartTextView('chart-monthly-revenue', this)" title="Alternar para visualização em texto selecionável">
+                                    <i class='bx bx-text'></i> <span>Ver Texto</span>
+                                </button>
+                            </div>
                         </div>
                         <div class="chart-canvas-container" style="height: 290px;">
                             <canvas id="chart-monthly-revenue"></canvas>
@@ -1463,7 +1474,12 @@
                         <div class="chart-header">
                             <div class="chart-title-group">
                                 <h3><i class='bx bx-pie-chart-alt-2' style="color: #f59e0b;"></i> Faturamento por Grupo Real</h3>
-                                <span class="chart-subtitle">Distribuição entre os principais grupos econ´micos</span>
+                                <span class="chart-subtitle">Distribuição entre os principais grupos econômicos</span>
+                            </div>
+                            <div class="chart-tools">
+                                <button type="button" class="btn-comp-pill btn-chart-text-toggle" id="btn-text-chart-group-revenue" onclick="toggleChartTextView('chart-group-revenue', this)" title="Alternar para visualização em texto selecionável">
+                                    <i class='bx bx-text'></i> <span>Ver Texto</span>
+                                </button>
                             </div>
                         </div>
                         <div class="chart-canvas-container" style="height: 290px;">
@@ -1489,6 +1505,9 @@
                                 <button type="button" class="btn-comp-pill" id="btn-toggle-comp-monthly-val" onclick="toggleCompMonthlyValues()" title="Mostrar ou ocultar valores sobre as barras e linhas">
                                     <i class='bx bx-show' id="icon-toggle-comp-monthly-val"></i> <span id="label-toggle-comp-monthly-val">Mostrar Valores</span>
                                 </button>
+                                <button type="button" class="btn-comp-pill btn-chart-text-toggle" id="btn-text-chart-comp-monthly" onclick="toggleChartTextView('chart-comp-monthly', this)" title="Alternar para visualização em texto selecionável">
+                                    <i class='bx bx-text'></i> <span>Ver Texto</span>
+                                </button>
                             </div>
                         </div>
                         <div class="chart-canvas-container" style="height: 340px;">
@@ -1503,6 +1522,11 @@
                                 <h3><i class='bx bx-line-chart' style="color: #10b981;"></i> Confronto por Data (Evolução Diária)</h3>
                                 <span class="chart-subtitle">Faturamento no dia vs Entregas programadas por data</span>
                             </div>
+                            <div class="chart-tools">
+                                <button type="button" class="btn-comp-pill btn-chart-text-toggle" id="btn-text-chart-comp-daily" onclick="toggleChartTextView('chart-comp-daily', this)" title="Alternar para visualização em texto selecionável">
+                                    <i class='bx bx-text'></i> <span>Ver Texto</span>
+                                </button>
+                            </div>
                         </div>
                         <div class="chart-canvas-container" style="height: 300px;">
                             <canvas id="chart-comp-daily"></canvas>
@@ -1515,6 +1539,11 @@
                             <div class="chart-title-group">
                                 <h3><i class='bx bx-pie-chart-alt-2' style="color: #f59e0b;"></i> Confronto por Divisão / Classe</h3>
                                 <span class="chart-subtitle">Comparação de volumes entre HEADWEAR, APPAREL e ACCESSORIES</span>
+                            </div>
+                            <div class="chart-tools">
+                                <button type="button" class="btn-comp-pill btn-chart-text-toggle" id="btn-text-chart-comp-classes" onclick="toggleChartTextView('chart-comp-classes', this)" title="Alternar para visualização em texto selecionável">
+                                    <i class='bx bx-text'></i> <span>Ver Texto</span>
+                                </button>
                             </div>
                         </div>
                         <div class="chart-canvas-container" style="height: 300px;">
@@ -2034,16 +2063,21 @@
                                     </button>
                                 </div>
 
-                                <!-- Controles do gráfico: Seletor de limite de barras -->
-                                <div id="aging-chart-limit-controls" style="display: flex; align-items: center; gap: 0.4rem; font-size: 0.8rem; color: var(--text-secondary);">
-                                    <label for="aging-chart-limit-select"><i class='bx bx-list-ol'></i> Exibir:</label>
-                                    <select id="aging-chart-limit-select" class="ind-select" style="padding: 0.28rem 0.55rem; font-size: 0.8rem; width: auto;" onchange="onAgingChartLimitChange(this.value)">
-                                        <option value="10">Top 10</option>
-                                        <option value="15" selected>Top 15</option>
-                                        <option value="25">Top 25</option>
-                                        <option value="50">Top 50</option>
-                                        <option value="all">Todas as Lojas</option>
-                                    </select>
+                                <!-- Controles do gráfico: Seletor de limite de barras + Ver Texto -->
+                                <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+                                    <div id="aging-chart-limit-controls" style="display: flex; align-items: center; gap: 0.4rem; font-size: 0.8rem; color: var(--text-secondary);">
+                                        <label for="aging-chart-limit-select"><i class='bx bx-list-ol'></i> Exibir:</label>
+                                        <select id="aging-chart-limit-select" class="ind-select" style="padding: 0.28rem 0.55rem; font-size: 0.8rem; width: auto;" onchange="onAgingChartLimitChange(this.value)">
+                                            <option value="10">Top 10</option>
+                                            <option value="15" selected>Top 15</option>
+                                            <option value="25">Top 25</option>
+                                            <option value="50">Top 50</option>
+                                            <option value="all">Todas as Lojas</option>
+                                        </select>
+                                    </div>
+                                    <button type="button" class="btn-comp-pill btn-chart-text-toggle" id="btn-text-chart-comp-aging" onclick="toggleChartTextView('chart-comp-aging', this)" title="Alternar para visualização em texto selecionável">
+                                        <i class='bx bx-text'></i> <span>Ver Texto</span>
+                                    </button>
                                 </div>
                             </div>
 
@@ -2994,7 +3028,7 @@
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
     <script src="firebase-config.js?v=28"></script>
-    <script src="indicators.js?v=132" charset="UTF-8"></script>
+    <script src="indicators.js?v=133" charset="UTF-8"></script>
     <script src="dashboard.js?v=1" charset="UTF-8"></script>
     <script src="app.js?v=85"></script>
 </body>

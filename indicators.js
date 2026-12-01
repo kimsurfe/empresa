@@ -926,25 +926,53 @@
     };
 
     let draggedKpiCard = null;
+    let kpiDragGlobalMouseUpBound = false;
 
     function setupKpiCardsDragAndDrop() {
         const grid = document.querySelector('.indicators-kpis-grid');
         if (!grid) return;
 
+        if (!kpiDragGlobalMouseUpBound) {
+            kpiDragGlobalMouseUpBound = true;
+            document.addEventListener('mouseup', () => {
+                if (!draggedKpiCard) {
+                    document.querySelectorAll('.indicators-kpis-grid .kpi-card[draggable="true"]').forEach(c => {
+                        c.setAttribute('draggable', 'false');
+                    });
+                }
+            });
+        }
+
         const cards = grid.querySelectorAll('.kpi-card');
         cards.forEach(card => {
-            card.setAttribute('draggable', 'true');
+            // Mantém draggable="false" por padrão para permitir selecionar e copiar texto livremente
+            card.setAttribute('draggable', 'false');
 
             const header = card.querySelector('.kpi-header');
-            if (header && !header.querySelector('.kpi-drag-handle')) {
-                const handle = document.createElement('div');
+            let handle = header ? header.querySelector('.kpi-drag-handle') : null;
+            if (header && !handle) {
+                handle = document.createElement('div');
                 handle.className = 'kpi-drag-handle';
-                handle.title = 'Clique e arraste para reposicionar este card';
                 handle.innerHTML = `<i class='bx bx-dots-vertical-rounded'></i>`;
                 header.insertBefore(handle, header.firstChild);
             }
+            if (handle) {
+                handle.title = 'Segure e arraste pelos 3 pontinhos para reposicionar este card';
+                handle.onmousedown = function() {
+                    card.setAttribute('draggable', 'true');
+                };
+                handle.onmouseup = function() {
+                    if (!draggedKpiCard) {
+                        card.setAttribute('draggable', 'false');
+                    }
+                };
+            }
 
             card.ondragstart = function(e) {
+                if (this.getAttribute('draggable') !== 'true') {
+                    e.preventDefault();
+                    return false;
+                }
                 draggedKpiCard = this;
                 this.classList.add('kpi-dragging');
                 e.dataTransfer.effectAllowed = 'move';
@@ -952,9 +980,10 @@
             };
 
             card.ondragover = function(e) {
+                if (!draggedKpiCard) return;
                 e.preventDefault();
                 e.dataTransfer.dropEffect = 'move';
-                if (draggedKpiCard && this !== draggedKpiCard) {
+                if (this !== draggedKpiCard) {
                     this.classList.add('kpi-drag-over');
                 }
             };
@@ -964,9 +993,10 @@
             };
 
             card.ondrop = function(e) {
+                if (!draggedKpiCard) return;
                 e.preventDefault();
                 this.classList.remove('kpi-drag-over');
-                if (!draggedKpiCard || this === draggedKpiCard) return;
+                if (this === draggedKpiCard) return;
 
                 const parentGrid = this.parentElement;
                 if (!parentGrid) return;
@@ -989,14 +1019,228 @@
             };
 
             card.ondragend = function(e) {
+                this.setAttribute('draggable', 'false');
                 this.classList.remove('kpi-dragging');
                 grid.querySelectorAll('.kpi-card').forEach(c => {
                     c.classList.remove('kpi-drag-over', 'kpi-dragging');
+                    c.setAttribute('draggable', 'false');
                 });
                 draggedKpiCard = null;
             };
         });
     }
+
+    // --------------------------------------------------------------------------
+    // MODO "VER TEXTO" SELECIONÁVEL PARA TODOS OS GRÁFICOS (CHART.JS)
+    // --------------------------------------------------------------------------
+    const openChartTextViews = new Set();
+
+    function getChartVisualWrapper(canvas) {
+        if (!canvas) return null;
+        if (canvas.id === 'chart-comp-aging') {
+            return document.getElementById('aging-chart-scroll-wrapper') || canvas.closest('.chart-canvas-container');
+        }
+        return canvas.closest('.chart-canvas-container');
+    }
+
+    function getChartTextCategoryLabel(canvasId) {
+        if (canvasId === 'chart-daily-revenue' || canvasId === 'chart-comp-daily') return 'Data';
+        if (canvasId === 'chart-monthly-revenue' || canvasId === 'chart-comp-monthly') return 'Mês';
+        if (canvasId === 'chart-group-revenue') return 'Grupo Real';
+        if (canvasId === 'chart-comp-classes') return 'Divisão / Classe';
+        if (canvasId === 'chart-comp-aging') {
+            return (typeof agingChartViewMode !== 'undefined' && agingChartViewMode === 'dist')
+                ? 'Faixa de Inatividade'
+                : 'Cliente / Loja';
+        }
+        if (canvasId === 'chart-comparison') return 'Categoria';
+        return 'Item';
+    }
+
+    function formatChartTextValue(canvasId, datasetLabel, rawVal) {
+        if (rawVal === null || rawVal === undefined || rawVal === '' || isNaN(Number(rawVal))) return '-';
+        const num = Number(rawVal);
+        const lbl = String(datasetLabel || '').toLowerCase();
+
+        if (lbl.includes('dias')) {
+            return `${numberFormatter.format(num)} ${num === 1 ? 'dia' : 'dias'}`;
+        }
+        if (lbl.includes('loja') || lbl.includes('cliente')) {
+            return `${numberFormatter.format(num)} ${num === 1 ? 'loja' : 'lojas'}`;
+        }
+        if (lbl.includes('%')) {
+            return `${num.toFixed(1).replace('.', ',')}%`;
+        }
+        if (
+            lbl.includes('peça') ||
+            lbl.includes('pçs') ||
+            lbl.includes('(un)') ||
+            (canvasId === 'chart-comparison' && currentKpiDisplayMode === 'pieces')
+        ) {
+            return `${numberFormatter.format(num)} pçs`;
+        }
+        return formatBRL(num);
+    }
+
+    function renderChartTextViewPanel(canvasId) {
+        const canvas = document.getElementById(canvasId);
+        if (!canvas) return;
+        const wrapper = getChartVisualWrapper(canvas);
+        if (!wrapper) return;
+
+        let panel = document.getElementById(`chart-text-view-${canvasId}`);
+        if (!panel) {
+            panel = document.createElement('div');
+            panel.id = `chart-text-view-${canvasId}`;
+            panel.className = 'chart-text-view-panel';
+            panel.style.display = 'none';
+            wrapper.insertAdjacentElement('afterend', panel);
+        }
+
+        const chart = (window.Chart && typeof window.Chart.getChart === 'function')
+            ? window.Chart.getChart(canvas)
+            : null;
+
+        if (!chart || !chart.data || !Array.isArray(chart.data.labels) || chart.data.labels.length === 0) {
+            panel.innerHTML = `<div class="chart-text-empty">Nenhum dado disponível neste gráfico para os filtros atuais.</div>`;
+            return;
+        }
+
+        const labels = chart.data.labels;
+        const visibleDatasets = (chart.data.datasets || []).filter((ds, idx) => {
+            try {
+                return chart.isDatasetVisible ? chart.isDatasetVisible(idx) : !ds.hidden;
+            } catch (e) {
+                return !ds.hidden;
+            }
+        });
+
+        if (visibleDatasets.length === 0) {
+            panel.innerHTML = `<div class="chart-text-empty">Todas as séries deste gráfico estão ocultas.</div>`;
+            return;
+        }
+
+        const catHeader = getChartTextCategoryLabel(canvasId);
+        const firstDsLabel = String(visibleDatasets[0].label || '').toLowerCase();
+        const isDaysMetric = firstDsLabel.includes('dias');
+        const showShareCol = visibleDatasets.length === 1 && !isDaysMetric && (
+            canvasId === 'chart-group-revenue' ||
+            (canvasId === 'chart-comp-aging' && typeof agingChartViewMode !== 'undefined' && agingChartViewMode === 'dist')
+        );
+
+        const colTotals = visibleDatasets.map(ds => {
+            const arr = Array.isArray(ds.data) ? ds.data : [];
+            return arr.reduce((acc, v) => acc + (isNaN(Number(v)) ? 0 : Number(v)), 0);
+        });
+
+        let html = `
+            <div class="chart-text-hint">
+                <i class='bx bx-selection'></i> Selecione qualquer texto ou número abaixo com o mouse e pressione <strong>Ctrl+C</strong> para copiar.
+            </div>
+            <div class="chart-text-table-wrap">
+                <table class="chart-text-table">
+                    <thead>
+                        <tr>
+                            <th>${escapeHTML(catHeader)}</th>
+                            ${visibleDatasets.map(ds => `<th class="num-col">${escapeHTML(ds.label || 'Valor')}</th>`).join('')}
+                            ${showShareCol ? '<th class="num-col">% Part.</th>' : ''}
+                        </tr>
+                    </thead>
+                    <tbody>
+        `;
+
+        labels.forEach((rawLabel, rowIdx) => {
+            const labelText = Array.isArray(rawLabel) ? rawLabel.join(' ') : String(rawLabel ?? '-');
+            html += `<tr><td class="cat-col">${escapeHTML(labelText)}</td>`;
+            visibleDatasets.forEach((ds) => {
+                const rawVal = Array.isArray(ds.data) ? ds.data[rowIdx] : null;
+                html += `<td class="num-col font-mono">${escapeHTML(formatChartTextValue(canvasId, ds.label, rawVal))}</td>`;
+            });
+            if (showShareCol) {
+                const rawVal = Array.isArray(visibleDatasets[0].data) ? Number(visibleDatasets[0].data[rowIdx] || 0) : 0;
+                const total = colTotals[0] || 0;
+                const pct = total > 0 ? (rawVal / total) * 100 : 0;
+                html += `<td class="num-col font-mono">${pct.toFixed(1).replace('.', ',')}%</td>`;
+            }
+            html += `</tr>`;
+        });
+
+        html += `</tbody>`;
+
+        if (labels.length > 1) {
+            if (isDaysMetric) {
+                const avgDays = Math.round(colTotals[0] / labels.length);
+                html += `
+                    <tfoot>
+                        <tr>
+                            <td class="cat-col">Média (${labels.length} itens)</td>
+                            <td class="num-col font-mono">${escapeHTML(formatChartTextValue(canvasId, visibleDatasets[0].label, avgDays))}</td>
+                        </tr>
+                    </tfoot>
+                `;
+            } else {
+                html += `
+                    <tfoot>
+                        <tr>
+                            <td class="cat-col">Total</td>
+                            ${visibleDatasets.map((ds, dsIdx) => `<td class="num-col font-mono">${escapeHTML(formatChartTextValue(canvasId, ds.label, colTotals[dsIdx]))}</td>`).join('')}
+                            ${showShareCol ? '<td class="num-col font-mono">100,0%</td>' : ''}
+                        </tr>
+                    </tfoot>
+                `;
+            }
+        }
+
+        html += `</table></div>`;
+        panel.innerHTML = html;
+    }
+
+    function refreshOpenChartTextView(canvasId) {
+        if (!openChartTextViews.has(canvasId)) return;
+        renderChartTextViewPanel(canvasId);
+    }
+
+    function refreshOpenChartTextViews() {
+        openChartTextViews.forEach(canvasId => {
+            renderChartTextViewPanel(canvasId);
+        });
+    }
+
+    window.toggleChartTextView = function(canvasId, btnEl) {
+        const canvas = document.getElementById(canvasId);
+        if (!canvas) return;
+        const wrapper = getChartVisualWrapper(canvas);
+        if (!wrapper) return;
+
+        const btn = btnEl || document.getElementById(`btn-text-${canvasId}`);
+
+        if (openChartTextViews.has(canvasId)) {
+            openChartTextViews.delete(canvasId);
+            const panel = document.getElementById(`chart-text-view-${canvasId}`);
+            if (panel) panel.style.display = 'none';
+            wrapper.style.display = '';
+            if (btn) {
+                btn.classList.remove('active');
+                btn.innerHTML = `<i class='bx bx-text'></i> <span>Ver Texto</span>`;
+            }
+            setTimeout(() => {
+                const ch = (window.Chart && typeof window.Chart.getChart === 'function')
+                    ? window.Chart.getChart(canvas)
+                    : null;
+                if (ch) ch.resize();
+            }, 30);
+        } else {
+            openChartTextViews.add(canvasId);
+            renderChartTextViewPanel(canvasId);
+            const panel = document.getElementById(`chart-text-view-${canvasId}`);
+            wrapper.style.display = 'none';
+            if (panel) panel.style.display = 'block';
+            if (btn) {
+                btn.classList.add('active');
+                btn.innerHTML = `<i class='bx bx-bar-chart-alt-2'></i> <span>Ver Gráfico</span>`;
+            }
+        }
+    };
 
     window.initIndicatorsModule = function() {
         isIndicatorsModuleInitialized = true;
@@ -3450,6 +3694,7 @@
             },
             plugins: [dailyDataLabelsPlugin]
         });
+        refreshOpenChartTextView('chart-comparison');
     }
 
     function renderCharts(data, clientsMap) {
@@ -3528,6 +3773,8 @@
 
         // Gráfico 4: Faturamento por Grupo Comercial
         renderCommercialGroupChart(data, clientsMap);
+
+        refreshOpenChartTextViews();
     }
 
         const dailyDataLabelsPlugin = {
@@ -6495,6 +6742,7 @@
                 plugins: [comparisonDataLabelsPlugin]
             });
         }
+        refreshOpenChartTextViews();
     }
 
     // --------------------------------------------------------------------------
@@ -9139,6 +9387,7 @@
                 }
             });
         }
+        refreshOpenChartTextView('chart-comp-aging');
     }
 
     function renderAgingTable(filteredList) {
