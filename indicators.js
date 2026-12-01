@@ -743,6 +743,12 @@
 
         if (Array.isArray(data)) {
             data.forEach(item => {
+                // Garante sempre o uso do Valor Total (Coluna AH / vg), nunca Valor Net (vn)
+                if (item.vg !== undefined && item.vg !== null && Number(item.vg) !== 0) {
+                    item.v = Number(item.vg);
+                } else if (item.v === undefined || item.v === null) {
+                    item.v = 0;
+                }
                 if (!isCleanValidNf(item.nf)) {
                     const recNf = getCleanNfNumber(item);
                     item.nf = isCleanValidNf(recNf) ? recNf : '';
@@ -2609,8 +2615,8 @@
         const clientsMap = buildClientsMap();
 
         function runItemFilter(item) {
-            // Valor Total (prioriza item.v / vg / vn)
-            item.v = item.v !== undefined ? item.v : (item.vg !== undefined ? item.vg : (item.vn || 0));
+            // Valor Total (usa exclusivamente item.v / item.vg — nunca Valor Net)
+            item.v = (item.v !== undefined && item.v !== null) ? item.v : (item.vg || 0);
 
             const dObj = parseDateBR(item.d);
             if (dObj) {
@@ -4938,7 +4944,7 @@
             const cor = (it.cor || '').toString().trim();
             const key = `${code}__${cor}`;
             const q = it.q || 0;
-            const v = it.v || it.vg || it.vn || 0;
+            const v = (it.v !== undefined && it.v !== null) ? it.v : (it.vg || 0);
             const desc = it.desc || it.name || 'Produto New Era';
             const corNome = it.corNome || '';
 
@@ -5174,7 +5180,7 @@
                     q: 0
                 };
             }
-            const itemV = (item.v !== undefined && item.v !== null) ? item.v : ((item.vg !== undefined && item.vg !== null) ? item.vg : (item.vn || 0));
+            const itemV = (item.v !== undefined && item.v !== null) ? item.v : ((item.vg !== undefined && item.vg !== null) ? item.vg : 0);
             clientTotals[key].v += itemV;
             clientTotals[key].q += (item.q || 0);
         });
@@ -5553,7 +5559,7 @@
                     v: 0
                 };
             }
-            const itemV = (item.v !== undefined && item.v !== null) ? item.v : ((item.vg !== undefined && item.vg !== null) ? item.vg : (item.vn || 0));
+            const itemV = (item.v !== undefined && item.v !== null) ? item.v : ((item.vg !== undefined && item.vg !== null) ? item.vg : 0);
             nfTotals[key].v += itemV;
             nfTotals[key].q += (item.q || 0);
             nfTotals[key].qc += (item.qc || 0);
@@ -5567,7 +5573,7 @@
             }
         });
 
-        const activeRevenue = activeData.reduce((acc, curr) => acc + ((curr.v !== undefined && curr.v !== null) ? curr.v : ((curr.vg !== undefined && curr.vg !== null) ? curr.vg : (curr.vn || 0))), 0);
+        const activeRevenue = activeData.reduce((acc, curr) => acc + ((curr.v !== undefined && curr.v !== null) ? curr.v : ((curr.vg !== undefined && curr.vg !== null) ? curr.vg : 0)), 0);
         const activePieces = activeData.reduce((acc, curr) => acc + (curr.q || 0), 0);
 
         const sorted = Object.values(nfTotals).sort((a, b) => {
@@ -5777,6 +5783,24 @@
                 const firstRow = rawJson[0];
                 const keys = Object.keys(firstRow);
                 const findKey = (name) => keys.find(k => k.toLowerCase().includes(name.toLowerCase()));
+                const isExtrato = !!(findKey('data entrega') || findKey('valor entregar') || findKey('qtde entregar'));
+
+                const parseExcelNumber = (raw) => {
+                    if (raw === null || raw === undefined || raw === '') return 0;
+                    if (typeof raw === 'number') return isNaN(raw) ? 0 : raw;
+                    let s = String(raw).trim().replace(/[R$\s]/g, '');
+                    if (s.includes(',') && s.includes('.')) {
+                        if (s.lastIndexOf(',') > s.lastIndexOf('.')) {
+                            s = s.replace(/\./g, '').replace(',', '.');
+                        } else {
+                            s = s.replace(/,/g, '');
+                        }
+                    } else if (s.includes(',')) {
+                        s = s.replace(',', '.');
+                    }
+                    const n = parseFloat(s);
+                    return isNaN(n) ? 0 : n;
+                };
 
                 const kCnpj = findKey('cnpj/cpf') || findKey('cnpj') || findKey('cpf');
                 const kClifor = findKey('código (clifor)') || findKey('clifor') || findKey('código') || findKey('codigo');
@@ -5784,26 +5808,51 @@
                 const kRede = findKey('nome da rede') || findKey('rede');
                 const kRazao = findKey('razão social') || findKey('razao social') || findKey('raz');
                 const kCidade = findKey('cidade') || findKey('munic');
-                
+
                 // Prioridade: Data Entrega (Extrato de Pedidos) ou Emissão (Faturamento)
-                const kData = findKey('data entrega') || findKey('entrega') || findKey('emiss') || findKey('data');
-                
+                const kData = isExtrato
+                    ? (findKey('data entrega') || findKey('entrega') || findKey('emiss') || findKey('data'))
+                    : (keys.find(k => k.trim().toLowerCase() === 'emissão' || k.trim().toLowerCase() === 'emissao') || findKey('emiss') || findKey('data'));
+
                 // Prioridade: Qtde Entregar sobre Qtde genérica
-                const kQtde = findKey('qtde entregar') || findKey('qtd entregar') || findKey('qtde') || findKey('qtd') || findKey('quantidade');
-                
-                // Prioridade: Valor Entregar sobre Valor / Gross genérico
-                const kGross = findKey('valor entregar') || findKey('gross') || findKey('valor bruto') || findKey('valor');
-                const kNet = findKey('net') || findKey('valor líquido') || findKey('valor liquido');
-                
+                const kQtde = findKey('qtde entregar') || findKey('qtd entregar') || keys.find(k => k.trim().toLowerCase() === 'qtde' || k.trim().toLowerCase() === 'qtd') || findKey('qtde') || findKey('qtd') || findKey('quantidade');
+
+                // Valor Principal: NUNCA usar Valor Net (Coluna Z) — usar Valor Entregar (Saldo) ou Valor Total (Coluna AH no Faturamento)
+                const kValorPrincipal = isExtrato
+                    ? (findKey('valor entregar')
+                        || keys.find(k => k.trim().toLowerCase() === 'valor total')
+                        || findKey('valor total')
+                        || findKey('valor gross')
+                        || findKey('valor bruto'))
+                    : (keys.find(k => k.trim().toLowerCase() === 'valor total')
+                        || findKey('valor total')
+                        || keys.find(k => k.trim().toLowerCase() === 'valor gross')
+                        || findKey('valor gross')
+                        || findKey('valor bruto')
+                        || keys.find(k => {
+                            const lk = k.trim().toLowerCase();
+                            return lk.includes('valor')
+                                && !lk.includes('net')
+                                && !lk.includes('líquido')
+                                && !lk.includes('liquido')
+                                && !lk.includes('desconto')
+                                && !lk.includes('cancelad')
+                                && !lk.includes('embalad')
+                                && !lk.includes('comiss');
+                        }));
+
                 // Pedido ou Nota Fiscal
                 const cleanColKeys = keys.filter(k => {
                     const lk = k.toLowerCase();
                     return !lk.includes('tipo') && !lk.includes('natureza') && !lk.includes('programa') && !lk.includes('operac');
                 });
-                const kNota = (currentDatasetType === 'extrato')
-                    ? (keys.find(k => k.trim().toLowerCase() === 'pedido')
-                        || keys.find(k => k.trim().toLowerCase() === 'número pedido' || k.trim().toLowerCase() === 'numero pedido')
-                        || keys.find(k => k.trim().toLowerCase() === 'pedido cliente')
+                const kPedido = keys.find(k => k.trim().toLowerCase() === 'pedido')
+                    || keys.find(k => k.trim().toLowerCase() === 'número pedido' || k.trim().toLowerCase() === 'numero pedido');
+                const kPedidoExt = keys.find(k => k.trim().toLowerCase() === 'pedido externo') || findKey('pedido externo');
+                const kPedidoCli = keys.find(k => k.trim().toLowerCase() === 'pedido cliente') || findKey('pedido cliente');
+                const kNota = isExtrato
+                    ? (kPedido
+                        || kPedidoCli
                         || cleanColKeys.find(k => k.toLowerCase().includes('pedido') || k.toLowerCase().includes('ordem'))
                         || cleanColKeys.find(k => k.toLowerCase().includes('nf') || k.toLowerCase().includes('nota')))
                     : (keys.find(k => k.trim().toLowerCase() === 'nota fiscal')
@@ -5812,23 +5861,23 @@
                         || keys.find(k => k.trim().toLowerCase() === 'numero nf' || k.trim().toLowerCase() === 'número nf')
                         || cleanColKeys.find(k => k.toLowerCase().includes('nota fiscal') || k.toLowerCase().includes('nf') || k.toLowerCase().includes('nota'))
                         || cleanColKeys.find(k => k.toLowerCase().includes('pedido')));
-                
+
                 const kAno = findKey('ano');
                 const kMes = findKey('mês') || findKey('mes');
-                
+
                 // Prioriza o nome exato 'Produto' antes de 'Grupo Produto' ou 'Classe Produto'
                 const kProd = keys.find(k => k.trim().toLowerCase() === 'produto') || findKey('referência') || findKey('referencia') || findKey('código produto') || findKey('produto');
                 const kDesc = findKey('descri');
-                const kCor = keys.find(k => k.trim().toLowerCase() === 'cor') 
+                const kCor = keys.find(k => k.trim().toLowerCase() === 'cor')
                     || keys.find(k => k.trim().toLowerCase() === 'variante')
-                    || findKey('código cor') 
-                    || findKey('codigo cor') 
-                    || findKey('cod cor') 
+                    || findKey('código cor')
+                    || findKey('codigo cor')
+                    || findKey('cod cor')
                     || findKey('código da cor')
                     || findKey('codigo da cor')
-                    || findKey('variante cor') 
+                    || findKey('variante cor')
                     || findKey('cor produto');
-                
+
                 // Sub-grupo: aceita 'grupo produto' ou 'sub-grupo'
                 const kSub = findKey('grupo produto') || findKey('grupo de produto') || findKey('sub-grupo') || findKey('subgrupo') || findKey('sub grupo');
                 const kClasse = findKey('classe produto') || findKey('classe') || findKey('divis');
@@ -5842,56 +5891,24 @@
 
                 const parsed = [];
                 rawJson.forEach(row => {
-                    const rawGross = kGross ? row[kGross] : null;
-                    const rawNet = kNet ? row[kNet] : null;
+                    const rawTotal = kValorPrincipal ? row[kValorPrincipal] : null;
                     const rawValCanc = kValCanc ? row[kValCanc] : null;
                     const rawQtdeCanc = kQtdeCanc ? row[kQtdeCanc] : null;
                     const rawValEmb = kValEmb ? row[kValEmb] : null;
                     const rawQtdeEmb = kQtdeEmb ? row[kQtdeEmb] : null;
 
-                    if (rawGross == null && rawNet == null && rawValCanc == null && rawQtdeCanc == null && rawValEmb == null && rawQtdeEmb == null) return;
+                    if (rawTotal == null && rawValCanc == null && rawQtdeCanc == null && rawValEmb == null && rawQtdeEmb == null) return;
 
-                    let grossVal = 0;
-                    if (rawGross !== null && rawGross !== undefined) {
-                        try {
-                            grossVal = parseFloat(String(rawGross).replace(',', '.'));
-                        } catch(err) {
-                            grossVal = Number(rawGross) || 0;
-                        }
-                    }
-
-                    let netVal = 0;
-                    if (rawNet !== null && rawNet !== undefined) {
-                        try {
-                            netVal = parseFloat(String(rawNet).replace(',', '.'));
-                        } catch(err) {
-                            netVal = Number(rawNet) || 0;
-                        }
-                    } else {
-                        netVal = grossVal;
-                    }
-                    if (grossVal === 0 && netVal !== 0) {
-                        grossVal = netVal;
-                    }
-                    const totalVal = (netVal || grossVal || 0);
+                    const totalVal = parseExcelNumber(rawTotal);
 
                     let qCanc = (kQtdeCanc && row[kQtdeCanc]) ? (parseInt(row[kQtdeCanc], 10) || 0) : 0;
-                    let vCanc = 0;
-                    if (kValCanc && row[kValCanc] !== null && row[kValCanc] !== undefined) {
-                        try { vCanc = parseFloat(String(row[kValCanc]).replace(',', '.')) || 0; } catch(err) { vCanc = Number(row[kValCanc]) || 0; }
-                    }
+                    let vCanc = kValCanc ? parseExcelNumber(row[kValCanc]) : 0;
                     let qEmb = (kQtdeEmb && row[kQtdeEmb]) ? (parseInt(row[kQtdeEmb], 10) || 0) : 0;
-                    let vEmb = 0;
-                    if (kValEmb && row[kValEmb] !== null && row[kValEmb] !== undefined) {
-                        try { vEmb = parseFloat(String(row[kValEmb]).replace(',', '.')) || 0; } catch(err) { vEmb = Number(row[kValEmb]) || 0; }
-                    }
-                    let descVal = 0;
-                    if (kDesconto && row[kDesconto] !== null && row[kDesconto] !== undefined) {
-                        try { descVal = parseFloat(String(row[kDesconto]).replace(',', '.')) || 0; } catch(err) { descVal = Number(row[kDesconto]) || 0; }
-                    }
+                    let vEmb = kValEmb ? parseExcelNumber(row[kValEmb]) : 0;
+                    let descVal = kDesconto ? parseExcelNumber(row[kDesconto]) : 0;
                     const prazoVal = (kPrazo && row[kPrazo]) ? String(row[kPrazo]).trim() : '';
 
-                    if (grossVal === 0 && netVal === 0 && vCanc === 0 && qCanc === 0 && vEmb === 0 && qEmb === 0) return;
+                    if (totalVal === 0 && vCanc === 0 && qCanc === 0 && vEmb === 0 && qEmb === 0) return;
 
                     let itemStatus = 'A Entregar';
                     if (totalVal <= 0 && (!kQtde || !row[kQtde] || parseInt(row[kQtde], 10) <= 0)) {
@@ -5969,11 +5986,13 @@
                         cor: (kCor && row[kCor]) ? String(row[kCor]).trim() : '',
                         sub: (kSub && row[kSub]) ? String(row[kSub]).trim() : '',
                         cl: (kClasse && row[kClasse]) ? String(row[kClasse]).trim() : '',
-                        vg: Math.round((grossVal || totalVal) * 100) / 100,
-                        vn: Math.round((netVal || totalVal) * 100) / 100,
+                        vg: Math.round(totalVal * 100) / 100,
                         v: Math.round(totalVal * 100) / 100,
                         q: (kQtde && row[kQtde]) ? (parseInt(row[kQtde], 10) || 0) : 0,
                         nf: (kNota && row[kNota]) ? String(row[kNota]).trim() : '',
+                        ped: (kPedido && row[kPedido]) ? String(row[kPedido]).trim() : '',
+                        pedExt: (kPedidoExt && row[kPedidoExt]) ? String(row[kPedidoExt]).trim() : '',
+                        pedCli: (kPedidoCli && row[kPedidoCli]) ? String(row[kPedidoCli]).trim() : '',
                         prazo: prazoVal,
                         desconto: Math.round(descVal * 100) / 100,
                         qc: qCanc,
@@ -5988,10 +6007,8 @@
                 if (parsed.length === 0) {
                     window.showNotification('Nenhum registro de faturamento ou pedido válido encontrado.', 'error');
                     return;
-            
                 }
 
-                const isExtrato = !!(findKey('data entrega') || findKey('valor entregar') || findKey('qtde entregar'));
                 currentDatasetType = isExtrato ? 'extrato' : 'billing';
                 localStorage.setItem('empresa_indicators_dataset_type', currentDatasetType);
                 updateUploadButtonLabel(currentDatasetType);
@@ -6111,13 +6128,11 @@
                         'Data Entrega': item.d || '',
                         'Pedido': item.nf || '',
                         'Referência Produto': item.p || '',
-                    'Cor / Variante': item.cor || '',
                         'Cor / Variante': item.cor || '',
                         'Descrição': item.desc || '',
                         'Sub-Grupo': item.sub || '',
                         'Classe Produto': item.cl || '',
                         'Valor Entregar (R$)': item.v || 0,
-                        'Valor Entregar (Líquido R$)': item.vn !== undefined ? item.vn : item.v,
                         'Qtde Entregar (Peças)': item.q || 0
                     };
                 }
@@ -6136,8 +6151,7 @@
                     'Descrição': item.desc || '',
                     'Sub-Grupo': item.sub || '',
                     'Classe Produto': item.cl || '',
-                        'Valor Total (R$)': item.v || 0,
-                    'Valor Net (Líquido R$)': item.vn !== undefined ? item.vn : item.v,
+                    'Valor Total (R$)': item.v || 0,
                     'Quantidade': item.q || 0
                 };
             });

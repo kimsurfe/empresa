@@ -51,7 +51,9 @@
 
         billingData.forEach(item => {
             if (item.a === 2026 && item.m >= 7) {
-                const v = item.v !== undefined ? item.v : (item.vg !== undefined ? item.vg : (item.vn || 0));
+                const v = (item.vg !== undefined && item.vg !== null && Number(item.vg) !== 0)
+                    ? Number(item.vg)
+                    : ((item.v !== undefined && item.v !== null) ? Number(item.v) : 0);
                 newEraFatV += v;
                 newEraFatQ += (item.q || 0);
 
@@ -84,7 +86,9 @@
 
         extratoData.forEach(item => {
             if (item.status === 'A Entregar' || !item.status) {
-                const v = item.v !== undefined ? item.v : (item.vg !== undefined ? item.vg : (item.vn || 0));
+                const v = (item.vg !== undefined && item.vg !== null && Number(item.vg) !== 0)
+                    ? Number(item.vg)
+                    : ((item.v !== undefined && item.v !== null) ? Number(item.v) : 0);
                 newEraSaldoV += v;
                 newEraSaldoQ += (item.q || 0);
             }
