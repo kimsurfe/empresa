@@ -4171,10 +4171,29 @@ function cleanDigits(str) {
     return str.toString().replace(/\D/g, '');
 }
 
+function clientMatchesBrandCode(client, searchTerm) {
+    if (!client || !searchTerm) return false;
+    const normTerm = normalizeString(searchTerm);
+    if (!normTerm) return false;
+    const isNumericQuery = !/[a-z]/.test(normTerm);
+    const cleanTerm = isNumericQuery ? cleanDigits(searchTerm) : '';
+
+    return CLIENT_BRAND_COLS.some(brand => {
+        const code = window.getClientBrandCode(client, brand);
+        if (!code) return false;
+        const normCode = normalizeString(code);
+        if (normCode.includes(normTerm)) return true;
+        if (isNumericQuery && cleanTerm && cleanDigits(code).includes(cleanTerm)) return true;
+        return false;
+    });
+}
+
 window.applyClientsFilter = function() {
     const cnpjVal = cleanDigits(document.getElementById('filter-client-cnpj')?.value || '');
-    const razaoVal = normalizeString(document.getElementById('filter-client-razao')?.value || '');
-    const fantasiaVal = normalizeString(document.getElementById('filter-client-fantasia')?.value || '');
+    const razaoRaw = document.getElementById('filter-client-razao')?.value || '';
+    const fantasiaRaw = document.getElementById('filter-client-fantasia')?.value || '';
+    const razaoVal = normalizeString(razaoRaw);
+    const fantasiaVal = normalizeString(fantasiaRaw);
     const grupoVal = normalizeString(document.getElementById('filter-client-grupo')?.value || '');
     const grupoRealVal = normalizeString(document.getElementById('filter-client-grupo-real')?.value || '');
 
@@ -4187,18 +4206,18 @@ window.applyClientsFilter = function() {
             }
         }
 
-        // Filtro Razão Social
+        // Filtro Razão Social (também busca pelo código do cliente nas marcas)
         if (razaoVal) {
             const clientRazao = normalizeString(client['RAZAO SOCIAL']);
-            if (!clientRazao.includes(razaoVal)) {
+            if (!clientRazao.includes(razaoVal) && !clientMatchesBrandCode(client, razaoRaw)) {
                 return false;
             }
         }
 
-        // Filtro Nome Fantasia
+        // Filtro Nome Fantasia (também busca pelo código do cliente nas marcas)
         if (fantasiaVal) {
             const clientFantasia = normalizeString(client['FANTASIA']);
-            if (!clientFantasia.includes(fantasiaVal)) {
+            if (!clientFantasia.includes(fantasiaVal) && !clientMatchesBrandCode(client, fantasiaRaw)) {
                 return false;
             }
         }
