@@ -502,13 +502,207 @@
         }
     }
 
+    // --------------------------------------------------------------------------
+    // SINCRONIZAÇÃO EM NUVEM FATIADA (FIRESTORE CHUNKS - SUPORTA PLANILHAS GRANDES)
+    // --------------------------------------------------------------------------
+    const FIRESTORE_CHUNK_CHAR_LIMIT = 400000;
+    const inFlightCloudDownloads = {};
+    let isFirestoreIndicatorsSyncBound = false;
+
+    function getCloudDatasetKeys(isExtrato) {
+        return {
+            docId: isExtrato ? 'extrato_new_era' : 'billing_new_era',
+            idbKey: isExtrato ? 'empresa_extrato_new_era_custom' : 'empresa_billing_new_era_custom',
+            lsDataKey: isExtrato ? 'empresa_extrato_new_era_custom' : 'empresa_billing_new_era_custom',
+            lsDateKey: isExtrato ? 'empresa_extrato_last_updated' : 'empresa_billing_last_updated',
+            lsSyncKey: isExtrato ? 'empresa_extrato_cloud_sync_id' : 'empresa_billing_cloud_sync_id',
+            typeName: isExtrato ? 'extrato' : 'billing'
+        };
+    }
+
+    async function uploadDatasetToFirestoreChunked(isExtrato, parsedList, formattedFileDate) {
+        if (!window.db || !Array.isArray(parsedList) || parsedList.length === 0) {
+            return { ok: false, reason: 'Firebase indisponível ou lista vazia' };
+        }
+        const keys = getCloudDatasetKeys(isExtrato);
+        const metaRef = window.db.collection('settings').doc(`${keys.docId}_meta`);
+        const jsonStr = JSON.stringify(parsedList);
+        const totalChunks = Math.max(1, Math.ceil(jsonStr.length / FIRESTORE_CHUNK_CHAR_LIMIT));
+        const syncId = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+
+        let prevChunkCount = 0;
+        try {
+            const existingMeta = await metaRef.get();
+            if (existingMeta.exists && existingMeta.data().chunkCount) {
+                prevChunkCount = Number(existingMeta.data().chunkCount) || 0;
+            }
+        } catch (e) {}
+
+        // 1. Grava todos os blocos antes de atualizar o documento _meta (atualização atômica para leitores)
+        const batchSize = 5;
+        for (let start = 0; start < totalChunks; start += batchSize) {
+            const end = Math.min(start + batchSize, totalChunks);
+            const promises = [];
+            for (let i = start; i < end; i++) {
+                const slice = jsonStr.slice(i * FIRESTORE_CHUNK_CHAR_LIMIT, (i + 1) * FIRESTORE_CHUNK_CHAR_LIMIT);
+                const chunkRef = window.db.collection('settings').doc(`${keys.docId}_chunk_${i}`);
+                promises.push(chunkRef.set({
+                    syncId: syncId,
+                    index: i,
+                    payload: slice
+                }));
+            }
+            await Promise.all(promises);
+        }
+
+        // 2. Marca localmente o syncId antes de publicar o _meta para evitar re-download no próprio navegador
+        try { localStorage.setItem(keys.lsSyncKey, syncId); } catch (e) {}
+
+        // 3. Publica o metadado oficial com formato fatiado
+        await metaRef.set({
+            version: CURRENT_BILLING_VERSION,
+            syncId: syncId,
+            lastUpdated: formattedFileDate,
+            totalRows: parsedList.length,
+            chunkCount: totalChunks,
+            format: 'json_chunks_v1',
+            updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+            updatedBy: localStorage.getItem('empresa_auth_user') || 'Usuário'
+        });
+
+        // 4. Remove blocos antigos excedentes em segundo plano, se o novo arquivo for menor
+        if (prevChunkCount > totalChunks) {
+            for (let i = totalChunks; i < prevChunkCount; i++) {
+                window.db.collection('settings').doc(`${keys.docId}_chunk_${i}`).delete().catch(() => {});
+            }
+        }
+
+        return { ok: true, syncId, totalChunks };
+    }
+
+    async function downloadDatasetFromFirestoreChunked(isExtrato, meta) {
+        if (!window.db || !meta || meta.format !== 'json_chunks_v1' || !meta.syncId || !meta.chunkCount) {
+            return;
+        }
+        const keys = getCloudDatasetKeys(isExtrato);
+        const localSyncId = localStorage.getItem(keys.lsSyncKey);
+        const hasMemoryData = isExtrato
+            ? (memoryExtratoCustom && memoryExtratoCustom.length > 0)
+            : (memoryBillingCustom && memoryBillingCustom.length > 0);
+
+        // Sempre sincroniza a data mais recente do metadado
+        if (meta.lastUpdated) {
+            try { localStorage.setItem(keys.lsDateKey, meta.lastUpdated); } catch (e) {}
+        }
+
+        // Se já temos exatamente esta versão carregada em memória ou no IndexedDB, não baixa novamente
+        if (localSyncId === meta.syncId) {
+            if (hasMemoryData) return;
+            const cachedLocal = await idbGetDataset(keys.idbKey);
+            if (cachedLocal && Array.isArray(cachedLocal) && cachedLocal.length > 0) {
+                applyCloudDatasetLocally(isExtrato, cachedLocal, meta.lastUpdated, meta.syncId, false);
+                return;
+            }
+        }
+
+        // Evita downloads simultâneos duplicados da mesma versão
+        if (inFlightCloudDownloads[keys.docId] === meta.syncId) {
+            return;
+        }
+        inFlightCloudDownloads[keys.docId] = meta.syncId;
+
+        try {
+            const totalChunks = Number(meta.chunkCount) || 0;
+            if (totalChunks <= 0) return;
+
+            const parts = new Array(totalChunks);
+            const batchSize = 6;
+            for (let start = 0; start < totalChunks; start += batchSize) {
+                const end = Math.min(start + batchSize, totalChunks);
+                const promises = [];
+                for (let i = start; i < end; i++) {
+                    promises.push(
+                        window.db.collection('settings').doc(`${keys.docId}_chunk_${i}`).get().then(snap => ({ i, snap }))
+                    );
+                }
+                const results = await Promise.all(promises);
+                for (const { i, snap } of results) {
+                    if (!snap.exists) {
+                        throw new Error(`Bloco ${i} ausente na nuvem`);
+                    }
+                    const d = snap.data();
+                    if (d.syncId && d.syncId !== meta.syncId) {
+                        throw new Error(`Upload em andamento na nuvem (bloco ${i} em atualização)`);
+                    }
+                    parts[i] = d.payload || '';
+                }
+            }
+
+            const fullJson = parts.join('');
+            const parsed = JSON.parse(fullJson);
+            if (!Array.isArray(parsed) || parsed.length === 0) return;
+
+            applyCloudDatasetLocally(isExtrato, parsed, meta.lastUpdated, meta.syncId, true);
+        } catch (err) {
+            console.warn(`Sincronização em nuvem (${keys.docId}) adiada:`, err);
+        } finally {
+            if (inFlightCloudDownloads[keys.docId] === meta.syncId) {
+                delete inFlightCloudDownloads[keys.docId];
+            }
+        }
+    }
+
+    function applyCloudDatasetLocally(isExtrato, dataList, lastUpdated, syncId, persistToIdb) {
+        const keys = getCloudDatasetKeys(isExtrato);
+        if (isExtrato) {
+            memoryExtratoCustom = dataList;
+        } else {
+            memoryBillingCustom = dataList;
+        }
+
+        if (lastUpdated) {
+            try { localStorage.setItem(keys.lsDateKey, lastUpdated); } catch (e) {}
+        }
+        if (syncId) {
+            try { localStorage.setItem(keys.lsSyncKey, syncId); } catch (e) {}
+        }
+        if (persistToIdb) {
+            idbSetDataset(keys.idbKey, dataList);
+            try {
+                if (JSON.stringify(dataList).length < 1500000) {
+                    localStorage.setItem(keys.lsDataKey, JSON.stringify(dataList));
+                }
+            } catch (e) {}
+        }
+
+        // Atualiza a tela de Indicadores conforme a visão ativa (Saldo, Faturamento ou Saldo X Faturamento)
+        if (currentDatasetType === 'comparison') {
+            billingMasterData = [...getBillingData(), ...getExtratoData()];
+            computeLatestReportDate();
+            populateAllIndCMS(false);
+            if (isIndicatorsModuleInitialized) applyIndicatorsFilter();
+        } else if (currentDatasetType === keys.typeName) {
+            billingMasterData = dataList;
+            computeLatestReportDate();
+            populateAllIndCMS(false);
+            if (isIndicatorsModuleInitialized) applyIndicatorsFilter();
+        } else {
+            computeLatestReportDate();
+        }
+
+        // Mantém o Dashboard Executivo sincronizado com os novos relatórios da nuvem
+        if (typeof window.renderExecutiveDashboard === 'function') {
+            window.renderExecutiveDashboard();
+        }
+    }
+
     function getExtratoData() {
+        if (memoryExtratoCustom && Array.isArray(memoryExtratoCustom) && memoryExtratoCustom.length > 0) {
+            return memoryExtratoCustom;
+        }
         const savedVersion = localStorage.getItem('empresa_billing_version');
         if (savedVersion !== CURRENT_BILLING_VERSION) {
             return (window.INITIAL_EXTRATO_PEDIDOS_NEW_ERA && Array.isArray(window.INITIAL_EXTRATO_PEDIDOS_NEW_ERA)) ? [...window.INITIAL_EXTRATO_PEDIDOS_NEW_ERA] : [];
-        }
-        if (memoryExtratoCustom && Array.isArray(memoryExtratoCustom) && memoryExtratoCustom.length > 0) {
-            return memoryExtratoCustom;
         }
         const savedCustom = localStorage.getItem('empresa_extrato_new_era_custom');
         let parsed = null;
@@ -564,6 +758,9 @@
         }
         return data;
     }
+
+    window.getIndicatorsExtratoData = getExtratoData;
+    window.getIndicatorsBillingData = getBillingData;
 
     function updateUploadButtonLabel(type) {
         const uploadBtn = document.getElementById('btn-upload-billing-header');
@@ -768,21 +965,13 @@
     let latestReportDate = '08/10/2026';
 
     function computeLatestReportDate() {
-        const savedVersion = localStorage.getItem('empresa_billing_version');
-        if (savedVersion !== CURRENT_BILLING_VERSION) {
-            const extDate = window.EXTRATO_LAST_UPDATED || '03/11/2026';
-            latestReportDate = (currentDatasetType === 'extrato') 
-                ? extDate
-                : (currentDatasetType === 'comparison' ? (extDate + ' / 31/10/2026') : '31/10/2026');
-            return;
-        }
         if (currentDatasetType === 'comparison') {
-            const extDate = localStorage.getItem('empresa_extrato_last_updated') || window.EXTRATO_LAST_UPDATED || '08/10/2026';
+            const extDate = localStorage.getItem('empresa_extrato_last_updated') || window.EXTRATO_LAST_UPDATED || '03/11/2026';
             const billDate = localStorage.getItem('empresa_billing_last_updated') || window.BILLING_LAST_UPDATED || '31/10/2026';
             latestReportDate = `${extDate} / ${billDate}`;
         } else if (currentDatasetType === 'extrato') {
             const saved = localStorage.getItem('empresa_extrato_last_updated');
-            latestReportDate = saved || window.EXTRATO_LAST_UPDATED || '08/10/2026';
+            latestReportDate = saved || window.EXTRATO_LAST_UPDATED || '03/11/2026';
         } else {
             const saved = localStorage.getItem('empresa_billing_last_updated');
             latestReportDate = saved || window.BILLING_LAST_UPDATED || '31/10/2026';
@@ -1248,22 +1437,12 @@
         if (savedVersion !== CURRENT_BILLING_VERSION) {
             localStorage.removeItem('empresa_extrato_new_era_custom');
             localStorage.removeItem('empresa_extrato_last_updated');
+            localStorage.removeItem('empresa_extrato_cloud_sync_id');
+            localStorage.removeItem('empresa_billing_cloud_sync_id');
             localStorage.removeItem('empresa_indicators_kpi_order');
             localStorage.setItem('empresa_billing_version', CURRENT_BILLING_VERSION);
             idbRemoveDataset('empresa_extrato_new_era_custom');
             idbRemoveDataset('empresa_billing_new_era_custom');
-
-            if (window.db && window.INITIAL_EXTRATO_PEDIDOS_NEW_ERA && window.INITIAL_EXTRATO_PEDIDOS_NEW_ERA.length > 0) {
-                try {
-                    window.db.collection('settings').doc('extrato_new_era').set({
-                        version: CURRENT_BILLING_VERSION,
-                        list: window.INITIAL_EXTRATO_PEDIDOS_NEW_ERA,
-                        lastUpdated: window.EXTRATO_LAST_UPDATED || '03/11/2026',
-                        updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
-                        updatedBy: 'Sistema (Sync Oficial)'
-                    }).catch(e => console.warn('Sync Firestore extrato_new_era:', e));
-                } catch(e) {}
-            }
         }
 
 
@@ -1347,64 +1526,36 @@
             btn.classList.toggle('active', btn.dataset.mode === currentKpiDisplayMode);
         });
 
-        // Ouvinte do Firestore para sincronização em nuvem
-        if (window.db) {
-            window.db.collection('settings').doc('billing_new_era').onSnapshot((doc) => {
-                if (doc.exists && doc.data().list && Array.isArray(doc.data().list)) {
-                    const remote = doc.data().list;
-                    if (remote.length > 0) {
-                        memoryBillingCustom = remote;
-                        idbSetDataset('empresa_billing_new_era_custom', remote);
-                        try {
-                            localStorage.setItem('empresa_billing_new_era_custom', JSON.stringify(remote));
-                        } catch(e) {}
-                        if (doc.data().lastUpdated) {
-                            try { localStorage.setItem('empresa_billing_last_updated', doc.data().lastUpdated); } catch(e) {}
-                        }
-                        if (currentDatasetType === 'billing') {
-                            billingMasterData = remote;
-                            computeLatestReportDate();
-                            populateAllIndCMS(false);
-                            if (sessionStorage.getItem('last_active_tab') === 'indicators') {
-                                applyIndicatorsFilter();
-                            }
-                        }
+        // Ouvintes do Firestore em tempo real para sincronização fatiada na nuvem (todos os usuários e abas anônimas)
+        if (window.db && !isFirestoreIndicatorsSyncBound) {
+            isFirestoreIndicatorsSyncBound = true;
+
+            window.db.collection('settings').doc('billing_new_era_meta').onSnapshot((doc) => {
+                if (doc.exists) {
+                    const meta = doc.data();
+                    if (meta && meta.format === 'json_chunks_v1' && meta.chunkCount > 0 && meta.syncId) {
+                        downloadDatasetFromFirestoreChunked(false, meta);
                     }
                 }
+            }, (err) => {
+                console.warn('Ouvinte Firestore billing_new_era_meta:', err);
             });
 
-            window.db.collection('settings').doc('extrato_new_era').onSnapshot((doc) => {
-                if (doc.exists && doc.data().list && Array.isArray(doc.data().list)) {
-                    const remote = doc.data().list;
-                    const remoteVersion = doc.data().version || '';
-                    if (remoteVersion && remoteVersion < CURRENT_BILLING_VERSION) {
-                        return;
-                    }
-                    if (remote.length > 0 && remote[0].prazo !== undefined) {
-                        memoryExtratoCustom = remote;
-                        idbSetDataset('empresa_extrato_new_era_custom', remote);
-                        try {
-                            localStorage.setItem('empresa_extrato_new_era_custom', JSON.stringify(remote));
-                        } catch(e) {}
-                        if (doc.data().lastUpdated) {
-                            try { localStorage.setItem('empresa_extrato_last_updated', doc.data().lastUpdated); } catch(e) {}
-                        }
-                        if (currentDatasetType === 'extrato') {
-                            billingMasterData = remote;
-                            computeLatestReportDate();
-                            populateAllIndCMS(false);
-                            if (sessionStorage.getItem('last_active_tab') === 'indicators') {
-                                applyIndicatorsFilter();
-                            }
-                        }
+            window.db.collection('settings').doc('extrato_new_era_meta').onSnapshot((doc) => {
+                if (doc.exists) {
+                    const meta = doc.data();
+                    if (meta && meta.format === 'json_chunks_v1' && meta.chunkCount > 0 && meta.syncId) {
+                        downloadDatasetFromFirestoreChunked(true, meta);
                     }
                 }
+            }, (err) => {
+                console.warn('Ouvinte Firestore extrato_new_era_meta:', err);
             });
         }
 
-        // Carregar dados salvos no IndexedDB de forma assíncrona
+        // Carregar dados salvos no IndexedDB de forma assíncrona (sem sobrescrever dados mais novos já baixados da nuvem)
         idbGetDataset('empresa_billing_new_era_custom').then(cached => {
-            if (cached && Array.isArray(cached) && cached.length > 0) {
+            if (cached && Array.isArray(cached) && cached.length > 0 && (!memoryBillingCustom || memoryBillingCustom.length === 0)) {
                 memoryBillingCustom = cached;
                 if (currentDatasetType === 'billing') {
                     billingMasterData = cached;
@@ -1413,13 +1564,18 @@
                     applyIndicatorsFilter();
                 } else if (currentDatasetType === 'comparison') {
                     billingMasterData = [...getBillingData(), ...getExtratoData()];
+                    computeLatestReportDate();
+                    populateAllIndCMS(false);
                     applyIndicatorsFilter();
+                }
+                if (typeof window.renderExecutiveDashboard === 'function') {
+                    window.renderExecutiveDashboard();
                 }
             }
         });
 
         idbGetDataset('empresa_extrato_new_era_custom').then(cached => {
-            if (cached && Array.isArray(cached) && cached.length > 0) {
+            if (cached && Array.isArray(cached) && cached.length > 0 && (!memoryExtratoCustom || memoryExtratoCustom.length === 0)) {
                 memoryExtratoCustom = cached;
                 if (currentDatasetType === 'extrato') {
                     billingMasterData = cached;
@@ -1428,7 +1584,12 @@
                     applyIndicatorsFilter();
                 } else if (currentDatasetType === 'comparison') {
                     billingMasterData = [...getBillingData(), ...getExtratoData()];
+                    computeLatestReportDate();
+                    populateAllIndCMS(false);
                     applyIndicatorsFilter();
+                }
+                if (typeof window.renderExecutiveDashboard === 'function') {
+                    window.renderExecutiveDashboard();
                 }
             }
         });
@@ -5870,33 +6031,7 @@
                     btnBilling.style.color = !isExtrato ? '#ffffff' : 'var(--text-secondary)';
                 }
 
-                // Sincronizar Firestore se disponível (respeitando limite de 1MB do Firestore)
-                if (window.db) {
-                    try {
-                        const docId = isExtrato ? 'extrato_new_era' : 'billing_new_era';
-                        const jsonStr = JSON.stringify(parsed);
-                        if (jsonStr.length < 850000) {
-                            await window.db.collection('settings').doc(docId).set({
-                                version: CURRENT_BILLING_VERSION,
-                                list: parsed,
-                                lastUpdated: formattedFileDate,
-                                updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
-                                updatedBy: localStorage.getItem('empresa_auth_user') || 'Usuário'
-                            });
-                        } else {
-                            await window.db.collection('settings').doc(`${docId}_meta`).set({
-                                version: CURRENT_BILLING_VERSION,
-                                lastUpdated: formattedFileDate,
-                                totalRows: parsed.length,
-                                updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
-                                updatedBy: localStorage.getItem('empresa_auth_user') || 'Usuário'
-                            });
-                        }
-                    } catch(dbErr) {
-                        console.warn('Sync Firestore ignorado (tamanho excedente):', dbErr);
-                    }
-                }
-
+                // Atualizar tela imediatamente no navegador local antes do envio em nuvem
                 computeLatestReportDate();
                 const def = getDefaultPeriod();
                 const startInput = document.getElementById('filter-ind-start-date');
@@ -5906,11 +6041,35 @@
 
                 populateAllIndCMS(false);
                 applyIndicatorsFilter();
+                if (typeof window.renderExecutiveDashboard === 'function') {
+                    window.renderExecutiveDashboard();
+                }
 
-                const successMsg = isExtrato
-                    ? `Sucesso! Extrato de Pedidos carregado com ${parsed.length.toLocaleString('pt-BR')} itens a entregar!`
-                    : `Sucesso! Planilha de Faturamento carregada com ${parsed.length.toLocaleString('pt-BR')} lançamentos!`;
-                window.showNotification(successMsg, 'success');
+                // Sincronizar Firestore em blocos (suporta planilhas de qualquer tamanho para todos os usuários)
+                let cloudSyncResult = { ok: false, reason: 'Firebase não conectado' };
+                if (window.db) {
+                    if (window.showNotification) {
+                        window.showNotification('Planilha carregada! Sincronizando na nuvem para todos os usuários...', 'info');
+                    }
+                    try {
+                        cloudSyncResult = await uploadDatasetToFirestoreChunked(isExtrato, parsed, formattedFileDate);
+                    } catch (dbErr) {
+                        console.error('Erro na sincronização em blocos no Firestore:', dbErr);
+                        cloudSyncResult = { ok: false, reason: dbErr && dbErr.message ? dbErr.message : 'erro de conexão' };
+                    }
+                }
+
+                if (cloudSyncResult.ok) {
+                    const successMsg = isExtrato
+                        ? `Sucesso! Saldo atualizado e sincronizado na nuvem (${parsed.length.toLocaleString('pt-BR')} itens em ${cloudSyncResult.totalChunks} blocos)!`
+                        : `Sucesso! Faturamento atualizado e sincronizado na nuvem (${parsed.length.toLocaleString('pt-BR')} lançamentos em ${cloudSyncResult.totalChunks} blocos)!`;
+                    window.showNotification(successMsg, 'success');
+                } else {
+                    const warnMsg = isExtrato
+                        ? `Saldo carregado apenas neste navegador (${parsed.length.toLocaleString('pt-BR')} itens). Falha ao enviar para a nuvem: ${cloudSyncResult.reason}`
+                        : `Faturamento carregado apenas neste navegador (${parsed.length.toLocaleString('pt-BR')} lançamentos). Falha ao enviar para a nuvem: ${cloudSyncResult.reason}`;
+                    window.showNotification(warnMsg, 'error');
+                }
                 if (window.logUserAction) {
                     window.logUserAction(isExtrato ? `importou extrato de pedidos NEW ERA (${parsed.length} itens)` : `importou planilha de faturamento (${parsed.length} lançamentos)`);
                 }

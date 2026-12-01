@@ -36,8 +36,12 @@
         const dashboardView = document.getElementById('view-dashboard');
         if (!dashboardView) return;
 
-        const billingData = (window.INITIAL_BILLING_NEW_ERA && Array.isArray(window.INITIAL_BILLING_NEW_ERA)) ? window.INITIAL_BILLING_NEW_ERA : [];
-        const extratoData = (window.INITIAL_EXTRATO_PEDIDOS_NEW_ERA && Array.isArray(window.INITIAL_EXTRATO_PEDIDOS_NEW_ERA)) ? window.INITIAL_EXTRATO_PEDIDOS_NEW_ERA : [];
+        const billingData = (typeof window.getIndicatorsBillingData === 'function')
+            ? window.getIndicatorsBillingData()
+            : ((window.INITIAL_BILLING_NEW_ERA && Array.isArray(window.INITIAL_BILLING_NEW_ERA)) ? window.INITIAL_BILLING_NEW_ERA : []);
+        const extratoData = (typeof window.getIndicatorsExtratoData === 'function')
+            ? window.getIndicatorsExtratoData()
+            : ((window.INITIAL_EXTRATO_PEDIDOS_NEW_ERA && Array.isArray(window.INITIAL_EXTRATO_PEDIDOS_NEW_ERA)) ? window.INITIAL_EXTRATO_PEDIDOS_NEW_ERA : []);
         const clientsList = (window.clientsMasterData && Array.isArray(window.clientsMasterData)) ? window.clientsMasterData : (window.INITIAL_CLIENTS_DATA || []);
 
         // 1. Filtrar New Era no período mais recente (2026/2)

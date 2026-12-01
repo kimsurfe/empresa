@@ -6708,3 +6708,144 @@ select.cfm-input option {
     border: 1px solid rgba(255, 255, 255, 0.1);
     object-fit: cover;
 }
+
+/* ==========================================================================
+   TELA DE LOGIN DIVIDIDA (LOGOTIPO EM DESTAQUE + ACESSO)
+   ========================================================================== */
+.modal-content.login-split-card {
+    max-width: 840px;
+    width: 92%;
+    padding: 0;
+    display: grid;
+    grid-template-columns: 1.08fr 1fr;
+    overflow: hidden;
+    border-radius: 20px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: var(--bg-modal, #1e293b);
+    box-shadow: 0 28px 65px rgba(0, 0, 0, 0.6);
+}
+
+.login-brand-side {
+    background: linear-gradient(145deg, #ffffff 0%, #f3f7fc 58%, #e4edf7 100%);
+    padding: 3rem 2.5rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    position: relative;
+    overflow: hidden;
+}
+
+.login-brand-side::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background:
+        radial-gradient(circle at 15% 18%, rgba(3, 105, 161, 0.08), transparent 52%),
+        radial-gradient(circle at 88% 85%, rgba(99, 102, 241, 0.1), transparent 52%);
+    pointer-events: none;
+}
+
+.login-brand-content {
+    position: relative;
+    z-index: 1;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+}
+
+.login-company-logo {
+    width: 265px;
+    max-width: 90%;
+    height: auto;
+    object-fit: contain;
+    display: block;
+    margin: 0 auto;
+    filter: drop-shadow(0 6px 16px rgba(15, 23, 42, 0.1));
+}
+
+.login-brand-divider {
+    width: 56px;
+    height: 3px;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #0369a1, #6366f1);
+    margin: 1.35rem auto 1rem;
+}
+
+.login-brand-subtitle {
+    font-size: 1.28rem;
+    font-weight: 700;
+    color: #0f172a;
+    letter-spacing: 0.04em;
+    line-height: 1.3;
+}
+
+.login-form-side {
+    padding: 2.75rem 2.5rem;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    text-align: center;
+    background: var(--bg-modal, #1e293b);
+}
+
+.login-form-header {
+    margin-bottom: 1.5rem;
+}
+
+.login-lock-badge {
+    width: 48px;
+    height: 48px;
+    border-radius: 12px;
+    background: rgba(99, 102, 241, 0.14);
+    border: 1px solid rgba(99, 102, 241, 0.3);
+    color: #818cf8;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.65rem;
+    margin-bottom: 0.85rem;
+}
+
+.login-form-header h2 {
+    margin: 0 0 0.4rem 0;
+    font-size: 1.45rem;
+    color: var(--text-primary, #f8fafc);
+}
+
+.login-form-header p {
+    margin: 0;
+    color: var(--text-secondary, #94a3b8);
+    font-size: 0.88rem;
+    line-height: 1.45;
+}
+
+@media (max-width: 720px) {
+    .modal-content.login-split-card {
+        grid-template-columns: 1fr;
+        max-width: 420px;
+        overflow-y: auto;
+    }
+
+    .login-brand-side {
+        padding: 2rem 1.75rem 1.75rem;
+    }
+
+    .login-company-logo {
+        width: 175px;
+    }
+
+    .login-brand-divider {
+        margin: 1rem auto 0.75rem;
+    }
+
+    .login-brand-subtitle {
+        font-size: 1.1rem;
+    }
+
+    .login-form-side {
+        padding: 2rem 1.75rem;
+    }
+}

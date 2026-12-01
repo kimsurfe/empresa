@@ -21,7 +21,7 @@
     <link href='https://unpkg.com/boxicons@2.1.4/css/boxicons.min.css' rel='stylesheet'>
     
     <!-- CSS Customizado -->
-    <link rel="stylesheet" href="style.css?v=91">
+    <link rel="stylesheet" href="style.css?v=92">
     <!-- Global Error Boundary & Resilience System -->
     <script>
         window.__APP_ERRORS__ = [];
@@ -2888,43 +2888,59 @@
     </div>
     <!-- Simple Login Modal -->
     <div id="simple-login-modal" class="modal-overlay hidden" style="z-index: 9999; backdrop-filter: blur(8px); background: rgba(15,23,42,0.95); position: fixed; top: 0; left: 0; width: 100vw; height: 100vh;">
-        <div class="modal-content" style="max-width: 400px; text-align: center; padding: 2.5rem 2rem;">
-            <i class='bx bx-lock-alt' style="font-size: 48px; color: var(--primary-color); margin-bottom: 1rem;"></i>
-            <h2 style="margin-bottom: 0.5rem;">Acesso Restrito</h2>
-            <p style="color: var(--text-secondary); margin-bottom: 1.5rem; font-size: 0.9rem;">Por favor, informe suas credenciais para acessar o sistema.</p>
-            
-            <div style="text-align: left; margin-bottom: 1rem;">
-                <label style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 0.3rem; display: block;">E-mail / Nome</label>
-                <input type="text" id="login-email-input" class="login-input-field" placeholder="seu@email.com ou login" onkeypress="if(event.key === 'Enter') handleSimpleLogin()" style="width: 100%; padding: 0.75rem; border-radius: 8px; border: 1px solid var(--border-color); background: var(--bg-page); color: var(--text-primary);">
-            </div>
-
-            <div style="text-align: left; margin-bottom: 1.5rem; position: relative;">
-                <label style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 0.3rem; display: block;">Senha</label>
-                <div style="position: relative; display: flex; align-items: center;">
-                    <input type="password" id="login-password-input" class="login-input-field" placeholder="Sua senha" onkeypress="if(event.key === 'Enter') handleSimpleLogin()" style="width: 100%; padding: 0.75rem; padding-right: 2.5rem; border-radius: 8px; border: 1px solid var(--border-color); background: var(--bg-page); color: var(--text-primary);">
-                    <i class='bx bx-show' id="toggle-password-icon" onclick="togglePasswordVisibility()" style="position: absolute; right: 0.75rem; font-size: 1.2rem; color: var(--text-secondary); cursor: pointer;"></i>
+        <div class="modal-content login-split-card">
+            <!-- Lado Esquerdo: Identidade Visual da Empresa -->
+            <div class="login-brand-side">
+                <div class="login-brand-content">
+                    <img src="kr_logo.png" alt="KR Representações" class="login-company-logo">
+                    <div class="login-brand-divider"></div>
+                    <div class="login-brand-subtitle">Gestão de Marcas</div>
                 </div>
             </div>
-            
-            <script>
-                function togglePasswordVisibility(inputId = 'login-password-input', iconId = 'toggle-password-icon') {
-                    const pwdInput = document.getElementById(inputId);
-                    const icon = document.getElementById(iconId);
-                    if (pwdInput.type === 'password') {
-                        pwdInput.type = 'text';
-                        icon.classList.remove('bx-show');
-                        icon.classList.add('bx-hide');
-                    } else {
-                        pwdInput.type = 'password';
-                        icon.classList.remove('bx-hide');
-                        icon.classList.add('bx-show');
-                    }
-                }
-            </script>
-            
-            <span id="login-error-msg" style="color: var(--danger-color); font-size: 0.85rem; display: block; margin-bottom: 1rem; min-height: 1rem;"></span>
 
-            <button class="btn-primary" style="width: 100%; justify-content: center; padding: 0.85rem; font-size: 1rem;" onclick="handleSimpleLogin()">Entrar no Sistema</button>
+            <!-- Lado Direito: Formulário de Acesso -->
+            <div class="login-form-side">
+                <div class="login-form-header">
+                    <div class="login-lock-badge">
+                        <i class='bx bx-lock-alt'></i>
+                    </div>
+                    <h2>Acesso Restrito</h2>
+                    <p>Por favor, informe suas credenciais para acessar o sistema.</p>
+                </div>
+
+                <div style="text-align: left; margin-bottom: 1rem;">
+                    <label style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 0.35rem; display: block;">E-mail / Nome</label>
+                    <input type="text" id="login-email-input" class="login-input-field" placeholder="seu@email.com ou login" onkeypress="if(event.key === 'Enter') handleSimpleLogin()" style="width: 100%; padding: 0.8rem 0.9rem; border-radius: 8px; border: 1px solid var(--border-color); background: var(--bg-page); color: var(--text-primary);">
+                </div>
+
+                <div style="text-align: left; margin-bottom: 1.5rem; position: relative;">
+                    <label style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 0.35rem; display: block;">Senha</label>
+                    <div style="position: relative; display: flex; align-items: center;">
+                        <input type="password" id="login-password-input" class="login-input-field" placeholder="Sua senha" onkeypress="if(event.key === 'Enter') handleSimpleLogin()" style="width: 100%; padding: 0.8rem 0.9rem; padding-right: 2.5rem; border-radius: 8px; border: 1px solid var(--border-color); background: var(--bg-page); color: var(--text-primary);">
+                        <i class='bx bx-show' id="toggle-password-icon" onclick="togglePasswordVisibility()" style="position: absolute; right: 0.75rem; font-size: 1.2rem; color: var(--text-secondary); cursor: pointer;"></i>
+                    </div>
+                </div>
+
+                <script>
+                    function togglePasswordVisibility(inputId = 'login-password-input', iconId = 'toggle-password-icon') {
+                        const pwdInput = document.getElementById(inputId);
+                        const icon = document.getElementById(iconId);
+                        if (pwdInput.type === 'password') {
+                            pwdInput.type = 'text';
+                            icon.classList.remove('bx-show');
+                            icon.classList.add('bx-hide');
+                        } else {
+                            pwdInput.type = 'password';
+                            icon.classList.remove('bx-hide');
+                            icon.classList.add('bx-show');
+                        }
+                    }
+                </script>
+
+                <span id="login-error-msg" style="color: var(--danger-color); font-size: 0.85rem; display: block; margin-bottom: 1rem; min-height: 1rem;"></span>
+
+                <button class="btn-primary" style="width: 100%; justify-content: center; padding: 0.9rem; font-size: 1rem;" onclick="handleSimpleLogin()">Entrar no Sistema</button>
+            </div>
         </div>
     </div>
 
@@ -3028,8 +3044,8 @@
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
     <script src="firebase-config.js?v=28"></script>
-    <script src="indicators.js?v=133" charset="UTF-8"></script>
-    <script src="dashboard.js?v=1" charset="UTF-8"></script>
+    <script src="indicators.js?v=134" charset="UTF-8"></script>
+    <script src="dashboard.js?v=2" charset="UTF-8"></script>
     <script src="app.js?v=85"></script>
 </body>
 </html>
